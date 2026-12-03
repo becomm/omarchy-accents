@@ -1,0 +1,21 @@
+{
+  "title": "Accents",
+  "tooltip.on": "Accents : %1 · maintenez %2",
+  "tooltip.off": "Accents : désactivés",
+  "tooltip.missing": "Accents : moteur non installé",
+  "meta.on": "%1 + une touche",
+  "meta.off": "Désactivés",
+  "meta.missing": "Moteur non installé : lancez install.sh depuis le dossier du plugin",
+  "sheet.title": "Raccourcis : %1",
+  "sheet.hint": "Ajoutez Maj pour les majuscules. Relâchez %1 pour saisir le caractère. ⍽ est une espace insécable.",
+  "language.choose": "Choisir une langue",
+  "language.search": "Rechercher une langue",
+  "language.none": "Choisissez une langue pour saisir ses accents avec %1. En attendant, votre clavier fonctionne normalement.",
+  "tooltip.none": "Accents : choisissez une langue",
+  "meta.none": "Aucune langue choisie",
+  "key.ralt": "Alt droite",
+  "key.rctrl": "Ctrl droite",
+  "key.menu": "Menu",
+  "key.rwin": "Super droite",
+  "key.altgr": "AltGr"
+}

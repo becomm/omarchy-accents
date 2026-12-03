@@ -1,0 +1,279 @@
+#!/bin/bash
+# omarchy-accents-setup — choose the accent key and load the engine.
+#
+#   1. Hyprland: adds one XKB "third level" option (lv3:ralt_switch for Right
+#      Alt) to the keyboard options, in a marked block at the end of
+#      ~/.config/hypr/input.lua. An lv3 option you already have is kept as it
+#      is, unless you pass --replace: then the block swaps it for yours.
+#   2. fcitx5: restarts it so it loads the Omarchy Accents module.
+#
+# Usage: omarchy-accents-setup [--key ralt|rctrl|menu|rwin|keep|none] [--replace] [--no-restart]
+#        omarchy-accents-setup --conflicts KEY  (what that key is already used for)
+#        omarchy-accents-setup --remove         (take the block out again)
+
+set -euo pipefail
+
+CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
+INPUT="$CONFIG_HOME/hypr/input.lua"
+BEGIN="-- >>> omarchy-accents >>>"
+END="-- <<< omarchy-accents <<<"
+SELF_DIR=$(dirname "$(readlink -f "$0")")
+
+say() { printf '%s\n' "$*"; }
+die() { printf 'omarchy-accents-setup: %s\n' "$*" >&2; exit 2; }
+
+key_option() {
+  case "$1" in
+    ralt) echo "lv3:ralt_switch" ;;
+    rctrl) echo "lv3:switch" ;;
+    menu) echo "lv3:menu_switch" ;;
+    rwin) echo "lv3:rwin_switch" ;;
+    *) return 1 ;;
+  esac
+}
+
+option_key() { # lv3 option -> key name; anything else is some other AltGr key
+  case "$1" in
+    lv3:ralt_switch | lv3:ralt_alt | lv3:ralt_switch_multikey) echo ralt ;;
+    lv3:switch) echo rctrl ;;
+    lv3:menu_switch) echo menu ;;
+    lv3:rwin_switch) echo rwin ;;
+    *) echo altgr ;;
+  esac
+}
+
+key_label() {
+  case "$1" in
+    ralt) echo "Right Alt" ;;
+    rctrl) echo "Right Ctrl" ;;
+    menu) echo "Menu" ;;
+    rwin) echo "Right Super" ;;
+    *) echo "AltGr" ;;
+  esac
+}
+
+key_sym() { # key name -> the keysym Hyprland binds use
+  case "$1" in
+    ralt) echo Alt_R ;;
+    rctrl) echo Control_R ;;
+    menu) echo Menu ;;
+    rwin) echo Super_R ;;
+  esac
+}
+
+current_options() {
+  local opts
+  opts=$(hyprctl getoption input:kb_options 2>/dev/null | sed -n 's/^str: //p' | head -n1 || true)
+  [[ $opts == "[[EMPTY]]" ]] && opts=""
+  printf '%s\n' "$opts"
+}
+
+# Prints one line per thing the key is already used for; nothing if it is free.
+conflicts() {
+  local key=$1 sym option opts opt mine_opt
+  sym=$(key_sym "$key") || true
+  [[ -n $sym ]] || return 0
+  option=$(key_option "$key")
+  mine_opt=$(block_option)
+  opts=$(current_options)
+  IFS=, read -ra list <<<"$opts"
+  for opt in "${list[@]}"; do
+    if [[ $opt == lv3:* && $opt != "$option" && $opt != "$mine_opt" ]]; then
+      echo "Your current AltGr key ($opt, $(key_label "$(option_key "$opt")")) would be replaced"
+    fi
+  done
+  if command -v jq >/dev/null && command -v hyprctl >/dev/null; then
+    hyprctl binds -j 2>/dev/null | jq -r --arg k "$sym" \
+      '.[] | select(.key == $k) | "Hyprland shortcut: " + (if (.description // "") != "" then .description else .dispatcher + " " + .arg end)' 2>/dev/null |
+      sort -u || true
+  fi
+  if grep -qs "\"hotkey\": *\"$sym\"" "$CONFIG_HOME/omarchy/shell.json"; then
+    echo "A bar plugin hotkey in ~/.config/omarchy/shell.json ($sym)"
+  fi
+  case "$key" in
+    ralt) echo "Right Alt would stop working as Alt (Left Alt still works)" ;;
+    rctrl) echo "Right Ctrl would stop working as Ctrl (Left Ctrl still works)" ;;
+    rwin) echo "Right Super would stop working as Super (Left Super still works)" ;;
+  esac
+}
+
+has_block() { [[ -f $INPUT ]] && grep -qF -- "$BEGIN" "$INPUT"; }
+
+# The lv3 option our own block adds, if the block is there.
+block_option() {
+  has_block || return 0
+  sed -n "/^$BEGIN/,/^$END/s/^  local mine = \"\(lv3:[a-z_]*\)\"$/\1/p" "$INPUT" | head -n1 || true
+}
+
+# Takes our block (and the blank line before it) out of input.lua.
+remove_block() {
+  has_block || return 1
+  grep -qF -- "$END" "$INPUT" || die "$INPUT has the start of the omarchy-accents block but not its end; remove it by hand."
+  cp -p "$INPUT" "$INPUT.bak.$(date +%s)"
+  local tmp
+  tmp=$(mktemp "$INPUT.XXXXXX")
+  awk -v b="$BEGIN" -v e="$END" '
+    index($0, b) == 1 { skip = 1; if (have && held == "") have = 0; next }
+    skip { if (index($0, e) == 1) skip = 0; next }
+    { if (have) print held; held = $0; have = 1 }
+    END { if (have) print held }
+  ' "$INPUT" >"$tmp"
+  cat "$tmp" >"$INPUT" # keeps the file's inode, mode and any symlink
+  rm -f "$tmp"
+}
+
+write_block() { # option label snapshot replace(true|false)
+  cp -p "$INPUT" "$INPUT.bak.$(date +%s)"
+  cat >>"$INPUT" <<EOF
+
+$BEGIN (managed by Omarchy Accents; remove with: omarchy-accents-setup --remove)
+-- Makes $2 the accent key: hold it and tap a letter to type accents.
+-- It adds one XKB option to the keyboard options already set above. With
+-- replace = false it steps aside if another lv3 (AltGr) option is set; with
+-- replace = true it takes that option's place.
+do
+  local mine = "$1"
+  local replace = $4
+  local ok, opts = pcall(hl.get_config, "input.kb_options")
+  if not ok or type(opts) ~= "string" then opts = "$3" end
+  local keep, other = {}, false
+  for opt in opts:gmatch("[^,]+") do
+    if opt ~= mine then
+      if opt:sub(1, 4) == "lv3:" then
+        other = true
+        if not replace then keep[#keep + 1] = opt end
+      else
+        keep[#keep + 1] = opt
+      end
+    end
+  end
+  if replace or not other then
+    keep[#keep + 1] = mine
+    hl.config({ input = { kb_options = table.concat(keep, ",") } })
+  end
+end
+$END
+EOF
+}
+
+key=""
+remove=0
+restart=1
+replace=0
+check=
+while (($# > 0)); do
+  case "$1" in
+    --key) key="${2:-}"; shift 2 || die "--key needs a value" ;;
+    --key=*) key="${1#--key=}"; shift ;;
+    --remove) remove=1; shift ;;
+    --replace) replace=1; shift ;;
+    --conflicts) check="${2:-}"; shift 2 || die "--conflicts needs a key" ;;
+    --no-restart) restart=0; shift ;;
+    -h | --help) sed -n '2,13s/^# \{0,1\}//p' "$0"; exit 0 ;;
+    *) die "unknown option: $1" ;;
+  esac
+done
+
+reload_hyprland() { hyprctl reload >/dev/null 2>&1 || true; }
+
+if [[ -n $check ]]; then
+  key_option "$check" >/dev/null || die "unknown key: $check (ralt, rctrl, menu or rwin)"
+  conflicts "$check"
+  exit 0
+fi
+
+if ((remove)); then
+  if remove_block; then
+    reload_hyprland
+    say "✓ Accent key setting removed from $INPUT (backup saved next to it)"
+  else
+    say "✓ No accent key setting of Omarchy Accents in $INPUT"
+  fi
+  exit 0
+fi
+
+# --- 1. The accent key ---------------------------------------------------------
+current=$(current_options)
+mine=$(block_option)
+
+# The options without ours, and any lv3 option that is not ours.
+base="" foreign=""
+IFS=, read -ra opts <<<"$current"
+for opt in "${opts[@]}"; do
+  [[ -z $opt || $opt == "$mine" ]] && continue
+  base+="${base:+,}$opt"
+  [[ $opt == lv3:* ]] && foreign=$opt
+done
+
+if [[ -z $key || $key == keep ]]; then
+  if [[ -n $foreign ]]; then key=keep
+  elif [[ -n $mine ]]; then key=$(option_key "$mine")
+  elif [[ $key == keep ]]; then key=none
+  else key=ralt; fi
+fi
+
+case "$key" in
+  keep)
+    label=$(key_label "$(option_key "$foreign")")
+    say "✓ Your keyboard options already set an AltGr key ($foreign); kept as it is. Accent key: $label"
+    saved=$(option_key "$foreign")
+    ;;
+  none)
+    if remove_block; then reload_hyprland; fi
+    say "✓ Hyprland keyboard options left alone. The engine answers to AltGr (ISO_Level3_Shift) and Right Alt."
+    saved=""
+    ;;
+  ralt | rctrl | menu | rwin)
+    option=$(key_option "$key")
+    label=$(key_label "$key")
+    saved=$key
+    if [[ -n $foreign && $foreign == "$option" ]]; then
+      say "✓ $label is already the accent key (set in your own keyboard options)"
+    elif [[ -n $foreign ]] && ((!replace)); then
+      say "! Your keyboard options already set an AltGr key ($foreign). Not changed; run again with --replace to use $label instead."
+      saved=$(option_key "$foreign")
+    elif [[ ! -f $INPUT ]]; then
+      say "! $INPUT not found. Add $option to your keyboard options (kb_options) yourself."
+    elif [[ $mine == "$option" && -z $foreign ]]; then
+      say "✓ $label is already the accent key"
+    else
+      clashes=$(conflicts "$key" | grep -v '^Your current AltGr key' || true)
+      remove_block || true
+      write_block "$option" "$label" "$base" "$( ((replace)) && echo true || echo false)"
+      reload_hyprland
+      say "✓ $label is now the accent key (block added to $INPUT, backup saved next to it)"
+    fi
+    ;;
+  *) die "unknown key: $key (ralt, rctrl, menu, rwin, keep or none)" ;;
+esac
+"$SELF_DIR/omarchy-accents" key "${saved:-}" 2>/dev/null || true
+
+# --- 2. Load the engine in fcitx5 ---------------------------------------------
+if ((restart)); then
+  if command -v omarchy-restart-xcompose >/dev/null; then
+    omarchy-restart-xcompose >/dev/null 2>&1 || true
+  elif pgrep -u "$UID" -x fcitx5 >/dev/null; then
+    fcitx5 -r -d >/dev/null 2>&1 || true
+  else
+    say "! fcitx5 is not running. Omarchy Accents needs fcitx5 (Omarchy starts it by default)."
+  fi
+  loaded=0
+  for _ in {1..30}; do
+    if busctl --user call org.fcitx.Fcitx5 /controller org.fcitx.Fcitx.Controller1 GetAddons 2>/dev/null | grep -q omarchyaccents; then
+      loaded=1
+      break
+    fi
+    sleep 0.2
+  done
+  if ((loaded)); then
+    say "✓ Accent engine loaded in fcitx5"
+  else
+    say "! fcitx5 did not report the accent engine. Check: journalctl --user -u omarchy-fcitx5"
+  fi
+fi
+
+# --- What the new key no longer does ---------------------------------------------
+if [[ -n ${clashes:-} ]]; then
+  say "! $label was also used for:"
+  while IFS= read -r line; do say "    - $line"; done <<<"$clashes"
+fi

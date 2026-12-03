@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.becomm.accents",
+  "name": "Accents",
+  "version": "0.1.0",
+  "author": "becomm",
+  "license": "MIT",
+  "description": "Type your language's accents on a QWERTY keyboard, in every app: hold the accent key you choose (Right Alt, for example) and tap a letter, tap again to cycle. Bar widget with an on/off switch, language picker and cheat sheet.",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "Panel.qml"
+  },
+  "barWidget": {
+    "displayName": "Accents",
+    "description": "Turn accent shortcuts on or off, switch language, and see every shortcut.",
+    "category": "Input",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

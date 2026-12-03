@@ -1,0 +1,21 @@
+{
+  "title": "Accents",
+  "tooltip.on": "Accents: %1 · hold %2",
+  "tooltip.off": "Accents: off",
+  "tooltip.missing": "Accents: engine not installed",
+  "meta.on": "Hold %1, tap a key",
+  "meta.off": "Off",
+  "meta.missing": "Engine not installed: run install.sh from the plugin folder",
+  "sheet.title": "%1 shortcuts",
+  "sheet.hint": "Add Shift for capitals. Release %1 to type the character. ⍽ is a non-breaking space.",
+  "language.choose": "Choose a language",
+  "language.search": "Search languages",
+  "language.none": "Choose a language to type its accents with %1. Until then, your keyboard works as usual.",
+  "tooltip.none": "Accents: choose a language",
+  "meta.none": "No language chosen",
+  "key.ralt": "Right Alt",
+  "key.rctrl": "Right Ctrl",
+  "key.menu": "Menu",
+  "key.rwin": "Right Super",
+  "key.altgr": "AltGr"
+}

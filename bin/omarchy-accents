@@ -1,0 +1,151 @@
+#!/bin/bash
+# omarchy-accents — settings for the Omarchy Accents fcitx5 module.
+# The module rereads the config the next time the accent key is pressed.
+
+set -euo pipefail
+
+CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy-accents"
+CONFIG="$CONFIG_DIR/config"
+LANG_DIRS=(
+  "$CONFIG_DIR/languages"
+  "${XDG_DATA_HOME:-$HOME/.local/share}/omarchy-accents/languages"
+  "/usr/share/omarchy-accents/languages"
+)
+
+usage() {
+  cat <<'EOF'
+Usage: omarchy-accents <command>
+
+  status [--json]     Show the active language, whether accents are on, and the shortcuts
+  languages           List installed languages (code and name)
+  language <code>     Switch language (e.g. fr); "none" turns the shortcuts off
+                      until a language is chosen again
+  enable | disable | toggle
+                      Turn the accent shortcuts on or off
+  setup [--key ralt|rctrl|menu|rwin|keep|none]
+                      Choose the accent key (Right Alt by default) and
+                      (re)start fcitx5; "setup --remove" undoes the key setting
+EOF
+}
+
+config_get() { # key default
+  local v=""
+  [[ -f $CONFIG ]] && v=$(sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$CONFIG" | tail -n1)
+  echo "${v:-$2}"
+}
+
+config_set() { # key value
+  mkdir -p "$CONFIG_DIR"
+  [[ -f $CONFIG ]] || printf '# Omarchy Accents settings (see: omarchy-accents --help)\n' >"$CONFIG"
+  if grep -q "^[[:space:]]*$1[[:space:]]*=" "$CONFIG"; then
+    sed -i "s|^[[:space:]]*$1[[:space:]]*=.*|$1 = $2|" "$CONFIG"
+  else
+    printf '%s = %s\n' "$1" "$2" >>"$CONFIG"
+  fi
+}
+
+# The accent key as the setup recorded it, for display only.
+key_label() {
+  case "$(config_get key "")" in
+    rctrl) echo "Right Ctrl" ;;
+    menu) echo "Menu" ;;
+    rwin) echo "Right Super" ;;
+    altgr) echo "AltGr" ;;
+    *) echo "Right Alt" ;;
+  esac
+}
+
+lang_file() { # code
+  local d
+  for d in "${LANG_DIRS[@]}"; do
+    [[ -f $d/$1.conf ]] && { echo "$d/$1.conf"; return 0; }
+  done
+  return 1
+}
+
+lang_meta() { # file key
+  sed -n "s/^@$2[[:space:]]*=[[:space:]]*//p" "$1" | head -n1
+}
+
+list_languages() { # prints code<TAB>name, first match wins
+  local d f code seen=" "
+  for d in "${LANG_DIRS[@]}"; do
+    [[ -d $d ]] || continue
+    for f in "$d"/*.conf; do
+      [[ -f $f ]] || continue
+      code=$(basename "$f" .conf)
+      [[ $seen == *" $code "* ]] && continue
+      seen+="$code "
+      printf '%s\t%s\n' "$code" "$(lang_meta "$f" name || true)"
+    done
+  done | sort
+}
+
+# key<TAB>values lines, comments stripped, in file order.
+lang_entries() {
+  sed -e 's/[[:space:]]#.*$//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' "$1" |
+    grep -v -e '^#' -e '^@' -e '^$' |
+    sed -n 's/^\([^=[:space:]]*\)[[:space:]]*=[[:space:]]*\(.*\)$/\1\t\2/p'
+}
+
+status_json() {
+  local code file enabled
+  code=$(config_get language "")
+  enabled=$(config_get enabled true)
+  file=""
+  [[ -n $code ]] && file=$(lang_file "$code" || true)
+  {
+    printf 'META\t%s\t%s\t%s\t%s\t%s\n' "$code" "$enabled" "$(key_label)" "$(config_get key ralt)" "$([[ -n $file ]] && lang_meta "$file" name)"
+    list_languages | sed 's/^/LANG\t/'
+    if [[ -n $file ]]; then lang_entries "$file" | sed 's/^/KEY\t/'; fi
+  } | jq -R -s '
+    # \s and \uXXXX, as in the engine; anything else stays as written.
+    def unescape: gsub("\\\\s"; " ") | . as $raw
+      | try (gsub("\\\\(?!u[0-9A-Fa-f]{4})"; "\\\\") | gsub("\""; "\\\"") | "\"" + . + "\"" | fromjson) catch $raw;
+    split("\n") | map(select(length > 0) | split("\t")) as $rows
+    | ($rows | map(select(.[0] == "META")) | first) as $m
+    | {
+        language: $m[1],
+        enabled: ($m[2] != "false" and $m[2] != "0" and $m[2] != "no"),
+        accentKey: $m[3],
+        accentKeyId: $m[4],
+        name: (if ($m[5] // "") == "" then $m[1] else $m[5] end),
+        languages: [$rows[] | select(.[0] == "LANG") | {code: .[1], name: (.[2] // .[1])}],
+        keys: [$rows[] | select(.[0] == "KEY") | {key: .[1], cycle: (.[2] | split(" ") | map(select(length > 0) | unescape))}]
+      }'
+}
+
+case "${1:-}" in
+  status)
+    if [[ ${2:-} == --json ]]; then
+      status_json
+    else
+      status_json | jq -r 'if .language == "" then "Language: none chosen (omarchy-accents languages, then omarchy-accents language <code>)" else "Language: \(.name) (\(.language))" end,
+        "Accents: \(if .enabled then "on" else "off" end)\n",
+        (.accentKey as $k | .keys[] | "  \($k) + \(.key)\t\(.cycle | join(" → "))")'
+    fi
+    ;;
+  languages) list_languages ;;
+  language)
+    [[ -n ${2:-} ]] || { usage >&2; exit 2; }
+    if [[ $2 == none ]]; then config_set language ""; exit 0; fi
+    [[ $2 =~ ^[A-Za-z0-9_-]+$ ]] || { echo "Invalid language code: $2" >&2; exit 2; }
+    lang_file "$2" >/dev/null || { echo "Language not installed: $2" >&2; exit 1; }
+    config_set language "$2"
+    ;;
+  enable) config_set enabled true ;;
+  disable) config_set enabled false ;;
+  toggle)
+    if [[ $(config_get enabled true) == false ]]; then config_set enabled true; else config_set enabled false; fi
+    ;;
+  key) # recorded by the setup, shown in "status" and in the bar panel
+    case "${2:-}" in
+      "") key_label ;;
+      ralt | rctrl | menu | rwin | altgr) config_set key "$2" ;;
+      *) echo "Unknown key: $2" >&2; exit 2 ;;
+    esac
+    ;;
+  setup) exec "$(dirname "$(readlink -f "$0")")/omarchy-accents-setup" "${@:2}" ;;
+  -h | --help | help | "") usage ;;
+  *) usage >&2; exit 2 ;;
+esac
