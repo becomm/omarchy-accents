@@ -5,10 +5,7 @@ Type your language's accents on a QWERTY keyboard, in every app on
 **hold the accent key (Right Alt, for example), tap a letter, tap it again to
 cycle, let go to type it.**
 
-<!-- Demo placeholder: record a short GIF (hold Right Alt, tap E a few times in a
-     text field, release) and save it as docs/demo.gif. Add a screenshot of the
-     bar panel as preview.png in the repo root for the Omarchy plugin page. -->
-![Demo: holding Right Alt and tapping E cycles é, è, ê, ë](docs/demo.gif)
+![Demo: holding Right Alt and tapping E cycles é, è, ê, ë, then typing "Café crème brûlée"](docs/demo.gif)
 
 | Hold Right Alt and tap | You get (French) |
 |---|---|
@@ -19,6 +16,8 @@ cycle, let go to type it.**
 | `,` and `.` | « and » with their non-breaking spaces |
 
 ## Features
+
+<img src="preview.png" alt="The Accents bar panel: on/off switch, language picker and the French shortcut cheat sheet" width="420" align="right">
 
 - **Works everywhere**: Chrome and Electron apps, GTK, Qt, terminals. The
   character is handed to the app by fcitx5, the input method Omarchy already
