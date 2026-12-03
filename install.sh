@@ -8,6 +8,12 @@
 #   - installs and enables the bar widget (unless `omarchy plugin add` already did)
 #   - sets the accent key you choose and restarts fcitx5
 #
+# A bar widget folder that is already there is never deleted. An older version,
+# or a copy you changed, is kept as a hidden backup next to it before the new
+# one goes in: ~/.config/omarchy/plugins/.<plugin id>.bak.<date>. If you
+# changed the current version, you are asked first (not with --yes, or without
+# a terminal).
+#
 # Usage: ./install.sh [options]        (from a clone, or from the plugin folder)
 #
 #   -y, --yes               Ask nothing; use the defaults below (also used when
@@ -69,6 +75,9 @@ done
 interactive=0
 if ((!assume_yes)) && [[ -t 0 && -t 1 ]]; then interactive=1; fi
 have() { command -v "$1" >/dev/null 2>&1; }
+manifest_version() { # manifest.json -> its "version", read without jq like the id below
+  sed -n 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$1" 2>/dev/null | head -n1
+}
 
 # The plugin id comes from the manifest; read it without jq if jq is missing.
 PLUGIN_ID=$(sed -n 's/^[[:space:]]*"id"[[:space:]]*:[[:space:]]*"\([A-Za-z0-9._-]*\)".*/\1/p' manifest.json | head -n1)
@@ -89,7 +98,8 @@ restart_fcitx5() {
 if ((uninstall)); then
   setup=bin/omarchy-accents-setup
   [[ -x $setup ]] || setup="$PREFIX/bin/omarchy-accents-setup"
-  if [[ -x $setup ]]; then "$setup" --remove || true; fi
+  key_block_left=0
+  if [[ -x $setup ]] && ! "$setup" --remove; then key_block_left=1; fi
   rm -f "$LIBDIR/libomarchyaccents.so" "$ADDONDIR/omarchyaccents.conf" \
     "$PREFIX/bin/omarchy-accents" "$PREFIX/bin/omarchy-accents-setup"
   rm -rf "$DATADIR" "${XDG_CACHE_HOME:-$HOME/.cache}/omarchy-accents"
@@ -114,6 +124,15 @@ if ((uninstall)); then
     say "  Your settings stay in $SETTINGS (remove them with --uninstall --purge)."
   fi
   say "  Backups of input.lua made by the setup stay in $CONFIG_HOME/hypr (input.lua.bak.*)."
+  backups=("$PLUGINS_DIR/.$PLUGIN_ID.bak."*)
+  if [[ -e ${backups[0]} ]]; then
+    say "  Backups of the bar widget stay in $PLUGINS_DIR (.$PLUGIN_ID.bak.*)."
+  fi
+  if ((key_block_left)); then
+    say "! The accent key block is still in $CONFIG_HOME/hypr/input.lua (see above)."
+    say "  Remove it by hand: it starts and ends with an omarchy-accents marker line."
+    exit 1
+  fi
   exit 0
 fi
 
@@ -155,7 +174,12 @@ choose_required() {
 
 confirm() { # question -> 0 for yes; the default is no
   local reply
-  if have gum; then gum confirm --default=false "$1"; return; fi
+  if have gum; then
+    local status=0
+    gum confirm --default=false "$1" || status=$?
+    ((status != 130)) || exit 130 # Ctrl-C stops the installer, as at the other prompts
+    return "$status"
+  fi
   read -r -p "$1 [y/N] " reply || exit 130
   [[ $reply =~ ^[Yy] ]]
 }
@@ -317,9 +341,26 @@ if have omarchy; then
   elif [[ -e $PLUGIN_DIR/.git ]]; then
     say "  Bar widget: $PLUGIN_DIR is a git checkout; update it with: omarchy plugin update $PLUGIN_ID"
   else
-    make install-plugin PLUGIN_DIR="$PLUGIN_DIR" >/dev/null
-    omarchy-shell shell rescanPlugins >/dev/null 2>&1 || true
-    sleep 1
+    # A copy that is already there is never deleted: copy-plugin.sh moves it to
+    # a backup next to it. An older version is simply upgraded that way; a copy
+    # of this same version with different files has your own changes, so ask
+    # before replacing it.
+    copy_widget=1
+    if [[ $(bash copy-plugin.sh --status "$PLUGIN_DIR") == changed ]] &&
+      [[ $(manifest_version "$PLUGIN_DIR/manifest.json") == "$(manifest_version manifest.json)" ]] &&
+      ((interactive)); then
+      say "! The bar widget in $PLUGIN_DIR has changes of your own."
+      say "  Replacing it keeps your copy as a hidden backup next to it."
+      confirm "Replace it?" || copy_widget=0
+    fi
+    if ((!copy_widget)); then
+      say "  Bar widget left as it is"
+    elif bash copy-plugin.sh "$PLUGIN_DIR" | sed 's/^/  /'; then
+      omarchy-shell shell rescanPlugins >/dev/null 2>&1 || true
+      sleep 1
+    else
+      say "! Bar widget not installed (see above); the accent engine works without it."
+    fi
   fi
   if omarchy plugin list 2>/dev/null | grep -q "^$PLUGIN_ID .*enabled"; then
     say "✓ Bar widget enabled"

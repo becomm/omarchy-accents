@@ -39,15 +39,14 @@ clean:
 # Omarchy shell plugin (per user). The shell does not follow symlinks for
 # change detection, so the plugin is copied. A plugin folder that is a git
 # checkout (from `omarchy plugin add`) is left alone: update that one with
-# `omarchy plugin update`.
+# `omarchy plugin update`. Nothing that is already there is deleted: an older or
+# changed copy of this plugin is moved to a hidden backup next to it, and a
+# folder that is not this plugin is refused (see copy-plugin.sh).
 PLUGIN_ID := $(shell jq -r .id manifest.json)
 PLUGIN_DIR ?= $(HOME)/.config/omarchy/plugins/$(PLUGIN_ID)
 
 install-plugin:
 	@test -n "$(PLUGIN_ID)" || { echo "jq is needed to read manifest.json" >&2; exit 1; }
-	@if [ -e "$(PLUGIN_DIR)/.git" ]; then echo "$(PLUGIN_DIR) is a git checkout; not replacing it" >&2; exit 1; fi
-	rm -rf "$(PLUGIN_DIR)"
-	mkdir -p "$(PLUGIN_DIR)"
-	cp -r manifest.json Panel.qml hosts i18n LICENSE "$(PLUGIN_DIR)/"
+	@bash copy-plugin.sh "$(PLUGIN_DIR)"
 
 .PHONY: install-plugin

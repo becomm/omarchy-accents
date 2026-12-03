@@ -105,25 +105,46 @@ block_option() {
   sed -n "/^$BEGIN/,/^$END/s/^  local mine = \"\(lv3:[a-z_]*\)\"$/\1/p" "$INPUT" | head -n1 || true
 }
 
+# Saves input.lua as it was before this run changed it. Once per run, so the
+# copy is the original and not a half-changed file, and under a name of its
+# own, so it never overwrites an earlier backup.
+saved_input=""
+backup_input() {
+  [[ -z $saved_input ]] || return 0
+  saved_input=$(mktemp "$INPUT.bak.$(date +%s).XXXXXX") || die "could not back up $INPUT; nothing was changed."
+  if ! cp -p "$INPUT" "$saved_input"; then
+    rm -f "$saved_input"
+    die "could not back up $INPUT; nothing was changed."
+  fi
+}
+
 # Takes our block (and the blank line before it) out of input.lua.
 remove_block() {
   has_block || return 1
   grep -qF -- "$END" "$INPUT" || die "$INPUT has the start of the omarchy-accents block but not its end; remove it by hand."
-  cp -p "$INPUT" "$INPUT.bak.$(date +%s)"
+  backup_input
+  # Called as `if remove_block`, where set -e is off: check every step, so a
+  # failure can never leave input.lua empty or half-written.
   local tmp
-  tmp=$(mktemp "$INPUT.XXXXXX")
-  awk -v b="$BEGIN" -v e="$END" '
+  tmp=$(mktemp "$INPUT.XXXXXX") || die "could not write next to $INPUT; nothing was changed."
+  if ! awk -v b="$BEGIN" -v e="$END" '
     index($0, b) == 1 { skip = 1; if (have && held == "") have = 0; next }
     skip { if (index($0, e) == 1) skip = 0; next }
     { if (have) print held; held = $0; have = 1 }
     END { if (have) print held }
-  ' "$INPUT" >"$tmp"
-  cat "$tmp" >"$INPUT" # keeps the file's inode, mode and any symlink
+  ' "$INPUT" >"$tmp"; then
+    rm -f "$tmp"
+    die "could not read $INPUT; nothing was changed."
+  fi
+  if ! cat "$tmp" >"$INPUT"; then # cat keeps the file's inode, mode and any symlink
+    rm -f "$tmp"
+    die "could not rewrite $INPUT; the original is in $saved_input"
+  fi
   rm -f "$tmp"
 }
 
 write_block() { # option label snapshot replace(true|false)
-  cp -p "$INPUT" "$INPUT.bak.$(date +%s)"
+  backup_input
   cat >>"$INPUT" <<EOF
 
 $BEGIN (managed by Omarchy Accents; remove with: omarchy-accents-setup --remove)
@@ -185,7 +206,7 @@ fi
 if ((remove)); then
   if remove_block; then
     reload_hyprland
-    say "✓ Accent key setting removed from $INPUT (backup saved next to it)"
+    say "✓ Accent key setting removed from $INPUT (backup: $saved_input)"
   else
     say "✓ No accent key setting of Omarchy Accents in $INPUT"
   fi
@@ -241,7 +262,7 @@ case "$key" in
       remove_block || true
       write_block "$option" "$label" "$base" "$( ((replace)) && echo true || echo false)"
       reload_hyprland
-      say "✓ $label is now the accent key (block added to $INPUT, backup saved next to it)"
+      say "✓ $label is now the accent key (block added to $INPUT, backup: $saved_input)"
     fi
     ;;
   *) die "unknown key: $key (ralt, rctrl, menu, rwin, keep or none)" ;;

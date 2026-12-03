@@ -23,7 +23,10 @@ cycle, let go to type it.**
   character is handed to the app by fcitx5, the input method Omarchy already
   runs, so there are no fake keystrokes and no keyboard-layout tricks.
 - **Preview while you cycle**: the character shows underlined and is typed
-  when you release the accent key.
+  when you release the accent key. In the few apps that cannot show a preview
+  (mostly old X11 ones), fcitx5 shows it in a small popup next to the caret
+  instead. Either way nothing is typed until you let go, so cycling never
+  deletes text.
 - **19 languages**, one plain-text table each. Add or change your own.
 - **Bar widget**: on/off switch, language picker and a cheat sheet of every
   shortcut. It uses the colors and font of your current Omarchy theme, and is
@@ -85,10 +88,18 @@ for the rest. The choices are also flags: `--install-packages`,
 - `~/.local/bin/omarchy-accents` and `omarchy-accents-setup`: the commands.
 - `~/.local/share/omarchy-accents/languages/`: the language tables.
 - `~/.config/omarchy-accents/config`: your settings.
-- `~/.config/omarchy/plugins/io.github.becomm.accents/`: the bar widget.
+- `~/.config/omarchy/plugins/io.github.becomm.accents/`: the bar widget. With
+  `omarchy plugin add` this is the clone itself and the installer leaves it
+  alone. From your own clone, the installer copies the widget there; a folder
+  that is already there is never deleted: an older version, or a copy you
+  changed, is moved to a hidden backup next to it,
+  `.io.github.becomm.accents.bak.<date>`. If you changed the current version,
+  the installer asks first (it does not ask with `--yes` or without a
+  terminal). A folder that is not this plugin is left alone.
 - One marked block at the end of `~/.config/hypr/input.lua` that adds the XKB
   option for the accent key (`lv3:ralt_switch` for Right Alt) to your keyboard
-  options. The file is backed up first. If your keyboard options already have
+  options. The file is backed up first, once per run and under a new name
+  each time (`input.lua.bak.<time>.<random>`). If your keyboard options already have
   an `lv3:` (AltGr) option, it is kept, unless you choose another key and
   confirm (or pass `--replace`); the block then takes its place, and
   uninstalling gives it back.

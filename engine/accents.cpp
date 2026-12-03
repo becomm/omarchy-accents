@@ -18,6 +18,7 @@
 #include <fcitx/inputpanel.h>
 #include <fcitx/instance.h>
 #include <fcitx/text.h>
+#include <fcitx/userinterface.h>
 
 #include <sys/stat.h>
 
@@ -244,7 +245,6 @@ private:
             pendingIc_ = ic->watch();
             pendingSym_ = sym;
             index_ = 0;
-            shownLen_ = 0;
         }
         show(ic, it->second[index_]);
     }
@@ -253,37 +253,40 @@ private:
         return ic->capabilityFlags().test(fcitx::CapabilityFlag::Preedit);
     }
 
+    // Shows the character the cycle is on. Nothing is typed until the accent
+    // key is let go (see finish), so cycling never has to delete text: apps
+    // that can preview show it underlined at the caret, and for the others
+    // fcitx5 shows it in its own popup next to the caret.
     void show(fcitx::InputContext *ic, const std::string &text) {
         pendingText_ = text;
+        fcitx::Text t;
+        t.append(text, fcitx::TextFormatFlags{fcitx::TextFormatFlag::Underline});
+        t.setCursor(text.size());
         if (usesPreedit(ic)) {
-            fcitx::Text t;
-            t.append(text, fcitx::TextFormatFlags{fcitx::TextFormatFlag::Underline});
-            t.setCursor(text.size());
             ic->inputPanel().setClientPreedit(t);
             ic->updatePreedit();
         } else {
-            // No preview support: type it now and replace it on the next tap.
-            for (size_t i = 0; i < shownLen_; ++i) {
-                ic->forwardKey(fcitx::Key(FcitxKey_BackSpace), false);
-                ic->forwardKey(fcitx::Key(FcitxKey_BackSpace), true);
-            }
-            ic->commitString(text);
-            shownLen_ = fcitx::utf8::length(text);
+            ic->inputPanel().setPreedit(t);
+            ic->updateUserInterface(fcitx::UserInterfaceComponent::InputPanel);
         }
     }
 
-    // Types the previewed character, if any.
+    // Takes the preview away and types the character it showed, if any.
     void finish() {
         auto *ic = pendingIc_.get();
-        if (ic && !pendingText_.empty() && usesPreedit(ic)) {
-            ic->inputPanel().setClientPreedit(fcitx::Text());
-            ic->updatePreedit();
+        if (ic && !pendingText_.empty()) {
+            if (usesPreedit(ic)) {
+                ic->inputPanel().setClientPreedit(fcitx::Text());
+                ic->updatePreedit();
+            } else {
+                ic->inputPanel().setPreedit(fcitx::Text());
+                ic->updateUserInterface(fcitx::UserInterfaceComponent::InputPanel);
+            }
             ic->commitString(pendingText_);
         }
         pendingIc_.unwatch();
         pendingText_.clear();
         pendingSym_ = FcitxKey_None;
-        shownLen_ = 0;
     }
 
     fcitx::Instance *instance_;
@@ -300,7 +303,6 @@ private:
     fcitx::KeySym pendingSym_ = FcitxKey_None;
     std::string pendingText_;
     size_t index_ = 0;
-    size_t shownLen_ = 0;
 };
 
 class OmarchyAccentsFactory : public fcitx::AddonFactory {
