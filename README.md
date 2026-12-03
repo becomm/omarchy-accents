@@ -17,7 +17,7 @@ cycle, let go to type it.**
 
 ## Features
 
-<img src="preview.png" alt="The Accents bar panel: on/off switch, language picker and the French shortcut cheat sheet" width="420" align="right">
+<img src="preview.png" alt="The Accents bar panel: on/off switch, language picker and the French shortcut cheat sheet" width="50%" align="right">
 
 - **Works everywhere**: Chrome and Electron apps, GTK, Qt, terminals. The
   character is handed to the app by fcitx5, the input method Omarchy already
